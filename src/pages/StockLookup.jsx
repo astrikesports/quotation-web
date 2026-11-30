@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 const SHEET_ID = '1q2fZWkLrFs9qF3TquXQAN5ByWwSm7YNaMMyaewPDbQI';
-const GID = '1565745828';
+const GID = '303508633';
 const CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${GID}`;
 
 function parseCSV(text) {
