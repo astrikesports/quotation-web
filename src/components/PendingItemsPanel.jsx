@@ -18,14 +18,45 @@ export default function PendingItemsPanel() {
 
   const load = async () => {
     setLoading(true);
+    // Pending Items tab mein sirf wahi quotations dikhayein jinka linked order
+    // Order Status mein abhi "pending" hai.
+    const { data: pendingOrders, error: ordersError } = await supabase
+      .from("order_status")
+      .select("quotation_no")
+      .eq("status", "pending");
+
+    if (ordersError) {
+      setMessage(`Pending orders load nahi ho paaye: ${ordersError.message}`);
+      setLoading(false);
+      return;
+    }
+
+    const pendingQuotationNos = [...new Set((pendingOrders || [])
+      .map((order) => String(order.quotation_no || "").trim())
+      .filter(Boolean))];
+
+    if (pendingQuotationNos.length === 0) {
+      setQuotations([]);
+      setAllPending([]);
+      setSelectedId("");
+      setSelectedPending([]);
+      setLoading(false);
+      return;
+    }
+
     const { data, error } = await supabase.from("quotations")
       .select("id, quotation_no, party, created_at, items, pending_items")
+      .in("quotation_no", pendingQuotationNos)
       .order("created_at", { ascending: false });
     if (error) {
       setMessage(`Quotations load nahi ho paaye: ${error.message}`);
     } else {
       setQuotations(data || []);
       setAllPending((data || []).flatMap((q) => (q.pending_items || []).map((p) => ({ ...p, quotationId: q.id, quotationNo: q.quotation_no, party: q.party }))));
+      if (selectedId && !(data || []).some((q) => String(q.id) === String(selectedId))) {
+        setSelectedId("");
+        setSelectedPending([]);
+      }
     }
     setLoading(false);
   };
@@ -99,7 +130,7 @@ export default function PendingItemsPanel() {
   return <div className="space-y-6">
     <div className="bg-white rounded-3xl border border-gray-100 p-5 md:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div><h2 className="text-2xl font-black">Quotation se Pending Select Karein</h2><p className="text-sm text-gray-500 mt-1">Quotation choose karke single size ya poora item pending mark karein</p></div>
+        <div><h2 className="text-2xl font-black">Quotation se Pending Select Karein</h2><p className="text-sm text-gray-500 mt-1">Sirf Order Status mein Pending wale orders ki quotations yahan dikhengi. Quotation choose karke single size ya poora item pending mark karein</p></div>
         <span className="rounded-xl bg-red-50 text-red-700 px-4 py-2 font-black">{allPending.length} Pending Entries</span>
       </div>
       <div className="grid md:grid-cols-[1fr_1fr] gap-3 mb-5">
@@ -124,12 +155,12 @@ export default function PendingItemsPanel() {
           </div>;
         })}
         <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-gray-500">Selected: <b>{selectedPending.length}</b> pending size/item entries</p><button disabled={saving} onClick={savePending} className="px-7 py-3 rounded-xl bg-black text-white font-black disabled:opacity-50">{saving ? "Saving..." : "Save Pending Items"}</button></div>
-      </div> : <p className="text-center py-8 text-gray-400">Pending items select karne ke liye quotation choose karein.</p>}
+      </div> : <p className="text-center py-8 text-gray-400">Pending order wali quotation select karein. Jis quotation ka order pending nahi hai, woh yahan nahi dikhegi.</p>}
       {message && <p className="mt-4 text-sm font-semibold text-blue-700">{message}</p>}
     </div>
 
     <div className="bg-white rounded-3xl border border-gray-100 overflow-hidden">
-      <div className="p-5 md:p-7 border-b flex items-center justify-between"><div><h2 className="text-2xl font-black">Pending Items</h2><p className="text-sm text-gray-500 mt-1">Sabhi quotations se selected pending sizes/items</p></div><button onClick={load} className="px-4 py-2 rounded-xl bg-gray-100 font-bold">Refresh</button></div>
+      <div className="p-5 md:p-7 border-b flex items-center justify-between"><div><h2 className="text-2xl font-black">Pending Items</h2><p className="text-sm text-gray-500 mt-1">Sirf abhi Pending order status wali quotations ke selected sizes/items</p></div><button onClick={load} className="px-4 py-2 rounded-xl bg-gray-100 font-bold">Refresh</button></div>
       {allPending.length === 0 ? <p className="text-center py-12 text-gray-400">Abhi koi pending item select nahi hai.</p> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-black text-white"><tr><th className="p-4 text-left">Quotation</th><th className="p-4 text-left">Party</th><th className="p-4 text-left">Item</th><th className="p-4 text-left">Size</th><th className="p-4 text-right">Pending Qty</th><th className="p-4">Action</th></tr></thead><tbody>{allPending.map((entry, index) => <tr key={`${entry.quotationId}-${entry.itemIndex}-${entry.size}-${index}`} className="border-b"><td className="p-4 font-bold">{entry.quotationNo}</td><td className="p-4">{entry.party}</td><td className="p-4">{entry.itemName}</td><td className="p-4 font-bold">{entry.size === "ALL" ? "All Sizes" : entry.size}</td><td className="p-4 text-right">{entry.qty} PCS</td><td className="p-4 text-center"><button onClick={() => removePending(entry)} className="text-red-600 font-bold">Remove</button></td></tr>)}</tbody></table></div>}
     </div>
   </div>;
