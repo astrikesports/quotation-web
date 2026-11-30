@@ -82,12 +82,16 @@ export default function PendingItemsPanel() {
 
   const toggleWholeItem = (itemIndex, item, sizes) => {
     setSelectedPending((prev) => {
-      const exists = prev.some((p) => p.itemIndex === itemIndex && p.allItem);
-      if (exists) return prev.filter((p) => p.itemIndex !== itemIndex);
-      return [...prev.filter((p) => p.itemIndex !== itemIndex), {
-        key: `${itemIndex}:ALL`, itemIndex, itemName: item.desc || `Item ${itemIndex + 1}`,
-        size: "ALL", qty: sizes.reduce((sum, s) => sum + s.qty, 0), allItem: true,
-      }];
+      const everySizeSelected = sizes.length > 0 && sizes.every((size) =>
+        prev.some((p) => p.itemIndex === itemIndex && p.size === size.size)
+      );
+      if (everySizeSelected) return prev.filter((p) => p.itemIndex !== itemIndex);
+      const otherItems = prev.filter((p) => p.itemIndex !== itemIndex);
+      return [...otherItems, ...sizes.map((entry) => ({
+        key: `${itemIndex}:${entry.size}`, itemIndex,
+        itemName: item.desc || `Item ${itemIndex + 1}`,
+        size: entry.size, qty: entry.qty, allItem: false,
+      }))];
     });
   };
 
@@ -116,6 +120,16 @@ export default function PendingItemsPanel() {
     setSaving(false);
   };
 
+  const removePendingGroup = async (q, entries) => {
+    const keys = new Set(entries.map((entry) => `${entry.itemIndex}:${entry.size}`));
+    const next = (q.pending_items || []).filter((entry) => !keys.has(`${entry.itemIndex}:${entry.size}`));
+    const { error } = await supabase.from("quotations").update({ pending_items: next }).eq("id", q.id);
+    if (error) { setMessage(`Remove nahi hua: ${error.message}`); return; }
+    setQuotations((prev) => prev.map((item) => item.id === q.id ? { ...item, pending_items: next } : item));
+    setAllPending((prev) => prev.filter((entry) => !(entry.quotationId === q.id && keys.has(`${entry.itemIndex}:${entry.size}`))));
+    if (String(selectedId) === String(q.id)) setSelectedPending(next.map((entry) => ({ ...entry, key: `${entry.itemIndex}:${entry.size}` })));
+  };
+
   const removePending = async (entry) => {
     const q = quotations.find((item) => item.id === entry.quotationId);
     if (!q) return;
@@ -131,7 +145,7 @@ export default function PendingItemsPanel() {
     <div className="bg-white rounded-3xl border border-gray-100 p-5 md:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div><h2 className="text-2xl font-black">Quotation se Pending Select Karein</h2><p className="text-sm text-gray-500 mt-1">Sirf Order Status mein Pending wale orders ki quotations yahan dikhengi. Quotation choose karke single size ya poora item pending mark karein</p></div>
-        <span className="rounded-xl bg-red-50 text-red-700 px-4 py-2 font-black">{allPending.length} Pending Entries</span>
+        <span className="rounded-xl bg-red-50 text-red-700 px-4 py-2 font-black">{allPending.length} Pending Sizes</span>
       </div>
       <div className="grid md:grid-cols-[1fr_1fr] gap-3 mb-5">
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Quotation no. / Party search..." className="h-12 rounded-xl border px-4 outline-none" />
@@ -144,13 +158,13 @@ export default function PendingItemsPanel() {
         <div className="rounded-2xl bg-gray-50 p-4 flex flex-wrap justify-between gap-2"><div><b>{selectedQuotation.quotation_no}</b><p className="text-sm text-gray-500">{selectedQuotation.party}</p></div><span className="text-sm font-semibold">{(selectedQuotation.items || []).length} Items</span></div>
         {(selectedQuotation.items || []).map((item, itemIndex) => {
           const sizes = parseSizes(item.size);
-          const wholeSelected = selectedPending.some((p) => p.itemIndex === itemIndex && p.allItem);
+          const wholeSelected = sizes.length > 0 && sizes.every((entry) => selectedPending.some((p) => p.itemIndex === itemIndex && p.size === entry.size));
           return <div key={itemIndex} className="border rounded-2xl p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><div><h3 className="font-black">{item.desc || `Item ${itemIndex + 1}`}</h3><p className="text-xs text-gray-500">Total: {item.pcs || sizes.reduce((sum, s) => sum + s.qty, 0)} PCS</p></div>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><div><h3 className="font-black">{item.desc || `Item ${itemIndex + 1}`}</h3><p className="text-xs text-gray-500">Total: {sizes.reduce((sum, s) => sum + s.qty, 0)} BOX</p></div>
               <button onClick={() => toggleWholeItem(itemIndex, item, sizes)} className={`px-4 py-2 rounded-xl text-sm font-bold ${wholeSelected ? "bg-red-600 text-white" : "bg-gray-100 text-gray-800"}`}>{wholeSelected ? "✓ All Item Pending" : "Select All Item"}</button></div>
             <div className="flex flex-wrap gap-2">{sizes.map((entry) => {
               const checked = wholeSelected || selectedPending.some((p) => p.itemIndex === itemIndex && p.size === entry.size);
-              return <button key={entry.size} disabled={wholeSelected} onClick={() => toggleSize(itemIndex, entry, item)} className={`rounded-xl border px-4 py-2 text-sm font-bold ${checked ? "bg-red-600 text-white border-red-600" : "bg-white hover:bg-red-50"}`}>{entry.size} · {entry.qty} PCS {checked ? "✓" : ""}</button>;
+              return <button key={entry.size} disabled={wholeSelected} onClick={() => toggleSize(itemIndex, entry, item)} className={`rounded-xl border px-4 py-2 text-sm font-bold ${checked ? "bg-red-600 text-white border-red-600" : "bg-white hover:bg-red-50"}`}>{entry.size} · {entry.qty} BOX {checked ? "✓" : ""}</button>;
             })}</div>
           </div>;
         })}
@@ -161,7 +175,15 @@ export default function PendingItemsPanel() {
 
     <div className="bg-white rounded-3xl border border-gray-100 overflow-hidden">
       <div className="p-5 md:p-7 border-b flex items-center justify-between"><div><h2 className="text-2xl font-black">Pending Items</h2><p className="text-sm text-gray-500 mt-1">Sirf abhi Pending order status wali quotations ke selected sizes/items</p></div><button onClick={load} className="px-4 py-2 rounded-xl bg-gray-100 font-bold">Refresh</button></div>
-      {allPending.length === 0 ? <p className="text-center py-12 text-gray-400">Abhi koi pending item select nahi hai.</p> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-black text-white"><tr><th className="p-4 text-left">Quotation</th><th className="p-4 text-left">Party</th><th className="p-4 text-left">Item</th><th className="p-4 text-left">Size</th><th className="p-4 text-right">Pending Qty</th><th className="p-4">Action</th></tr></thead><tbody>{allPending.map((entry, index) => <tr key={`${entry.quotationId}-${entry.itemIndex}-${entry.size}-${index}`} className="border-b"><td className="p-4 font-bold">{entry.quotationNo}</td><td className="p-4">{entry.party}</td><td className="p-4">{entry.itemName}</td><td className="p-4 font-bold">{entry.size === "ALL" ? "All Sizes" : entry.size}</td><td className="p-4 text-right">{entry.qty} PCS</td><td className="p-4 text-center"><button onClick={() => removePending(entry)} className="text-red-600 font-bold">Remove</button></td></tr>)}</tbody></table></div>}
+      {allPending.length === 0 ? <p className="text-center py-12 text-gray-400">Abhi koi pending item select nahi hai.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-sm"><thead className="bg-slate-800 text-white"><tr><th className="p-3 text-left">QUOTATION</th><th className="p-3 text-left">PARTY</th><th className="p-3 text-left">ITEM</th><th className="p-3 text-center">PKT</th>{["S", "M", "L", "XL", "2XL", "3XL", "4XL"].map((size) => <th key={size} className="p-3 text-center">{size}</th>)}<th className="p-3 text-center">TOTAL BOX</th><th className="p-3 text-center">ACTION</th></tr></thead><tbody>{quotations.flatMap((q) => (q.items || []).map((item, itemIndex) => {
+        const entries = allPending.filter((entry) => entry.quotationId === q.id && entry.itemIndex === itemIndex);
+        if (!entries.length) return null;
+        const quantities = Object.fromEntries(entries.filter((entry) => entry.size !== "ALL").map((entry) => [entry.size, Number(entry.qty || 0)]));
+        const legacyAll = entries.find((entry) => entry.size === "ALL");
+        if (legacyAll) parseSizes(item.size).forEach((sizeEntry) => { quantities[sizeEntry.size] = sizeEntry.qty; });
+        const totalBoxes = Object.values(quantities).reduce((sum, qty) => sum + qty, 0);
+        return <tr key={`${q.id}-${itemIndex}`} className="border-b hover:bg-slate-50"><td className="p-3 font-bold">{q.quotation_no}</td><td className="p-3">{q.party}</td><td className="p-3 font-bold">{item.desc || `Item ${itemIndex + 1}`}</td><td className="p-3 text-center">{item.pcsPerBox || "-"}</td>{["S", "M", "L", "XL", "2XL", "3XL", "4XL"].map((size) => <td key={size} className="p-3 text-center">{quantities[size] || 0}</td>)}<td className="p-3 text-center font-black">{totalBoxes}</td><td className="p-3 text-center"><button onClick={() => removePendingGroup(q, entries)} className="text-red-600 font-bold">Remove</button></td></tr>;
+      }))}</tbody></table><p className="px-4 py-3 text-xs text-gray-500">Sabhi size quantities BOX mein hain. PKT mein per-box pieces dikhaye gaye hain.</p></div>}
     </div>
   </div>;
 }
