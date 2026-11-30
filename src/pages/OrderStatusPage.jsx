@@ -6,6 +6,7 @@ import React, {
 
 import { supabase } from "../supabase";
 import { generatePackingSlipPDF } from "../utils/pdfService";
+import PendingItemsPanel from "../components/PendingItemsPanel";
 
 export default function OrderStatusPage() {
 
@@ -800,8 +801,14 @@ export default function OrderStatusPage() {
 
       </div>
 
+      {activeTab !== "pending_items" && <div className="flex justify-end"><button onClick={() => setActiveTab("pending_items")} className="px-6 py-3 rounded-2xl bg-red-600 text-white font-black shadow">Pending Items →</button></div>}
+      {activeTab === "pending_items" && <div className="flex justify-end"><button onClick={() => setActiveTab("confirmed")} className="px-6 py-3 rounded-2xl bg-black text-white font-black">← Back to Orders</button></div>}
+
+      {/* PENDING ITEMS WORKSPACE */}
+      {activeTab === "pending_items" && <PendingItemsPanel />}
+
       {/* TABLE */}
-      <div className="bg-white rounded-[32px] shadow-sm border border-gray-100 overflow-hidden w-full">
+      {activeTab !== "pending_items" && <div className="bg-white rounded-[32px] shadow-sm border border-gray-100 overflow-hidden w-full">
 
         {/* HEADER */}
         <div className="px-8 py-6 border-b border-gray-100 flex items-center justify-between gap-4 flex-wrap">
@@ -1528,6 +1535,8 @@ export default function OrderStatusPage() {
         </div>
 
       </div>
+
+      }
 
     </div>
 

@@ -1,0 +1,136 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { supabase } from "../supabase";
+
+const parseSizes = (value = "") => String(value).split(",").map((part) => {
+  const [size, qty] = part.trim().split("-");
+  return size ? { size: size.trim(), qty: Number(qty || 0) } : null;
+}).filter((entry) => entry && entry.qty > 0);
+
+export default function PendingItemsPanel() {
+  const [quotations, setQuotations] = useState([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [selectedPending, setSelectedPending] = useState([]);
+  const [allPending, setAllPending] = useState([]);
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+
+  const load = async () => {
+    setLoading(true);
+    const { data, error } = await supabase.from("quotations")
+      .select("id, quotation_no, party, created_at, items, pending_items")
+      .order("created_at", { ascending: false });
+    if (error) {
+      setMessage(`Quotations load nahi ho paaye: ${error.message}`);
+    } else {
+      setQuotations(data || []);
+      setAllPending((data || []).flatMap((q) => (q.pending_items || []).map((p) => ({ ...p, quotationId: q.id, quotationNo: q.quotation_no, party: q.party }))));
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const selectedQuotation = quotations.find((q) => String(q.id) === String(selectedId));
+  const filteredQuotations = useMemo(() => quotations.filter((q) =>
+    `${q.quotation_no || ""} ${q.party || ""}`.toLowerCase().includes(search.toLowerCase())
+  ), [quotations, search]);
+
+  const toggleSize = (itemIndex, sizeEntry, item) => {
+    const key = `${itemIndex}:${sizeEntry.size}`;
+    setSelectedPending((prev) => {
+      const exists = prev.some((p) => p.key === key);
+      if (exists) return prev.filter((p) => p.key !== key);
+      return [...prev.filter((p) => p.itemIndex !== itemIndex || !p.allItem), {
+        key, itemIndex, itemName: item.desc || `Item ${itemIndex + 1}`,
+        size: sizeEntry.size, qty: sizeEntry.qty, allItem: false,
+      }];
+    });
+  };
+
+  const toggleWholeItem = (itemIndex, item, sizes) => {
+    setSelectedPending((prev) => {
+      const exists = prev.some((p) => p.itemIndex === itemIndex && p.allItem);
+      if (exists) return prev.filter((p) => p.itemIndex !== itemIndex);
+      return [...prev.filter((p) => p.itemIndex !== itemIndex), {
+        key: `${itemIndex}:ALL`, itemIndex, itemName: item.desc || `Item ${itemIndex + 1}`,
+        size: "ALL", qty: sizes.reduce((sum, s) => sum + s.qty, 0), allItem: true,
+      }];
+    });
+  };
+
+  const chooseQuotation = (id) => {
+    setSelectedId(id);
+    const q = quotations.find((entry) => String(entry.id) === String(id));
+    setSelectedPending((q?.pending_items || []).map((p) => ({ ...p })));
+    setMessage("");
+  };
+
+  const savePending = async () => {
+    if (!selectedQuotation) return;
+    setSaving(true); setMessage("");
+    const payload = selectedPending.map(({ key, ...entry }) => entry);
+    const { error } = await supabase.from("quotations")
+      .update({ pending_items: payload }).eq("id", selectedQuotation.id);
+    if (error) setMessage(`Save nahi hua: ${error.message}`);
+    else {
+      setQuotations((prev) => prev.map((q) => q.id === selectedQuotation.id ? { ...q, pending_items: payload } : q));
+      setAllPending((prev) => [
+        ...prev.filter((p) => p.quotationId !== selectedQuotation.id),
+        ...payload.map((p) => ({ ...p, quotationId: selectedQuotation.id, quotationNo: selectedQuotation.quotation_no, party: selectedQuotation.party }))
+      ]);
+      setMessage("Pending items successfully save ho gaye.");
+    }
+    setSaving(false);
+  };
+
+  const removePending = async (entry) => {
+    const q = quotations.find((item) => item.id === entry.quotationId);
+    if (!q) return;
+    const next = (q.pending_items || []).filter((p) => !(p.itemIndex === entry.itemIndex && p.size === entry.size));
+    const { error } = await supabase.from("quotations").update({ pending_items: next }).eq("id", q.id);
+    if (error) { setMessage(`Remove nahi hua: ${error.message}`); return; }
+    setQuotations((prev) => prev.map((item) => item.id === q.id ? { ...item, pending_items: next } : item));
+    setAllPending((prev) => prev.filter((p) => !(p.quotationId === q.id && p.itemIndex === entry.itemIndex && p.size === entry.size)));
+    if (String(selectedId) === String(q.id)) setSelectedPending(next.map((p) => ({ ...p, key: `${p.itemIndex}:${p.size}` })));
+  };
+
+  return <div className="space-y-6">
+    <div className="bg-white rounded-3xl border border-gray-100 p-5 md:p-7">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div><h2 className="text-2xl font-black">Quotation se Pending Select Karein</h2><p className="text-sm text-gray-500 mt-1">Quotation choose karke single size ya poora item pending mark karein</p></div>
+        <span className="rounded-xl bg-red-50 text-red-700 px-4 py-2 font-black">{allPending.length} Pending Entries</span>
+      </div>
+      <div className="grid md:grid-cols-[1fr_1fr] gap-3 mb-5">
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Quotation no. / Party search..." className="h-12 rounded-xl border px-4 outline-none" />
+        <select value={selectedId} onChange={(e) => chooseQuotation(e.target.value)} className="h-12 rounded-xl border px-4 bg-white font-semibold">
+          <option value="">Select Quotation</option>
+          {filteredQuotations.map((q) => <option key={q.id} value={q.id}>{q.quotation_no || "No number"} — {q.party || "No party"}</option>)}
+        </select>
+      </div>
+      {loading ? <p className="py-8 text-center text-gray-500">Loading quotations...</p> : selectedQuotation ? <div className="space-y-4">
+        <div className="rounded-2xl bg-gray-50 p-4 flex flex-wrap justify-between gap-2"><div><b>{selectedQuotation.quotation_no}</b><p className="text-sm text-gray-500">{selectedQuotation.party}</p></div><span className="text-sm font-semibold">{(selectedQuotation.items || []).length} Items</span></div>
+        {(selectedQuotation.items || []).map((item, itemIndex) => {
+          const sizes = parseSizes(item.size);
+          const wholeSelected = selectedPending.some((p) => p.itemIndex === itemIndex && p.allItem);
+          return <div key={itemIndex} className="border rounded-2xl p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><div><h3 className="font-black">{item.desc || `Item ${itemIndex + 1}`}</h3><p className="text-xs text-gray-500">Total: {item.pcs || sizes.reduce((sum, s) => sum + s.qty, 0)} PCS</p></div>
+              <button onClick={() => toggleWholeItem(itemIndex, item, sizes)} className={`px-4 py-2 rounded-xl text-sm font-bold ${wholeSelected ? "bg-red-600 text-white" : "bg-gray-100 text-gray-800"}`}>{wholeSelected ? "✓ All Item Pending" : "Select All Item"}</button></div>
+            <div className="flex flex-wrap gap-2">{sizes.map((entry) => {
+              const checked = wholeSelected || selectedPending.some((p) => p.itemIndex === itemIndex && p.size === entry.size);
+              return <button key={entry.size} disabled={wholeSelected} onClick={() => toggleSize(itemIndex, entry, item)} className={`rounded-xl border px-4 py-2 text-sm font-bold ${checked ? "bg-red-600 text-white border-red-600" : "bg-white hover:bg-red-50"}`}>{entry.size} · {entry.qty} PCS {checked ? "✓" : ""}</button>;
+            })}</div>
+          </div>;
+        })}
+        <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-gray-500">Selected: <b>{selectedPending.length}</b> pending size/item entries</p><button disabled={saving} onClick={savePending} className="px-7 py-3 rounded-xl bg-black text-white font-black disabled:opacity-50">{saving ? "Saving..." : "Save Pending Items"}</button></div>
+      </div> : <p className="text-center py-8 text-gray-400">Pending items select karne ke liye quotation choose karein.</p>}
+      {message && <p className="mt-4 text-sm font-semibold text-blue-700">{message}</p>}
+    </div>
+
+    <div className="bg-white rounded-3xl border border-gray-100 overflow-hidden">
+      <div className="p-5 md:p-7 border-b flex items-center justify-between"><div><h2 className="text-2xl font-black">Pending Items</h2><p className="text-sm text-gray-500 mt-1">Sabhi quotations se selected pending sizes/items</p></div><button onClick={load} className="px-4 py-2 rounded-xl bg-gray-100 font-bold">Refresh</button></div>
+      {allPending.length === 0 ? <p className="text-center py-12 text-gray-400">Abhi koi pending item select nahi hai.</p> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-black text-white"><tr><th className="p-4 text-left">Quotation</th><th className="p-4 text-left">Party</th><th className="p-4 text-left">Item</th><th className="p-4 text-left">Size</th><th className="p-4 text-right">Pending Qty</th><th className="p-4">Action</th></tr></thead><tbody>{allPending.map((entry, index) => <tr key={`${entry.quotationId}-${entry.itemIndex}-${entry.size}-${index}`} className="border-b"><td className="p-4 font-bold">{entry.quotationNo}</td><td className="p-4">{entry.party}</td><td className="p-4">{entry.itemName}</td><td className="p-4 font-bold">{entry.size === "ALL" ? "All Sizes" : entry.size}</td><td className="p-4 text-right">{entry.qty} PCS</td><td className="p-4 text-center"><button onClick={() => removePending(entry)} className="text-red-600 font-bold">Remove</button></td></tr>)}</tbody></table></div>}
+    </div>
+  </div>;
+}
