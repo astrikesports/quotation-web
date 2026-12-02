@@ -15,6 +15,7 @@ export default function PendingItemsPanel() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [viewMode, setViewMode] = useState("party");
 
   const load = async () => {
     setLoading(true);
@@ -141,6 +142,42 @@ export default function PendingItemsPanel() {
     if (String(selectedId) === String(q.id)) setSelectedPending(next.map((p) => ({ ...p, key: `${p.itemIndex}:${p.size}` })));
   };
 
+  const pendingRows = quotations.flatMap((q) => (q.items || []).map((item, itemIndex) => {
+    const entries = allPending.filter((entry) => entry.quotationId === q.id && entry.itemIndex === itemIndex);
+    if (!entries.length) return null;
+    const quantities = Object.fromEntries(entries.filter((entry) => entry.size !== "ALL").map((entry) => [entry.size, Number(entry.qty || 0)]));
+    const legacyAll = entries.find((entry) => entry.size === "ALL");
+    if (legacyAll) parseSizes(item.size).forEach((sizeEntry) => { quantities[sizeEntry.size] = sizeEntry.qty; });
+    const totalBoxes = Object.values(quantities).reduce((sum, qty) => sum + qty, 0);
+    return { q, item, itemIndex, entries, quantities, totalBoxes };
+  }).filter(Boolean));
+
+  const partyGroups = Object.values(pendingRows.reduce((groups, row) => {
+    const key = String(row.q.party || "No Party").trim();
+    if (!groups[key]) groups[key] = { party: key, rows: [], totalBoxes: 0 };
+    groups[key].rows.push(row);
+    groups[key].totalBoxes += row.totalBoxes;
+    return groups;
+  }, {}));
+
+  const renderPendingTableRows = (rows) => rows.map(({ q, item, itemIndex, entries, quantities, totalBoxes }) =>
+    <tr key={`${q.id}-${itemIndex}`} className="border-b hover:bg-slate-50">
+      <td className="p-3 font-bold">{q.quotation_no}</td>
+      <td className="p-3">{q.party}</td>
+      <td className="p-3 font-bold">{item.desc || `Item ${itemIndex + 1}`}</td>
+      <td className="p-3 text-center">{item.pcsPerBox || "-"}</td>
+      {["S", "M", "L", "XL", "2XL", "3XL", "4XL"].map((size) => <td key={size} className="p-3 text-center">{quantities[size] || 0}</td>)}
+      <td className="p-3 text-center font-black">{totalBoxes}</td>
+      <td className="p-3 text-center"><button onClick={() => removePendingGroup(q, entries)} className="text-red-600 font-bold">Remove</button></td>
+    </tr>
+  );
+
+  const tableHeader = <thead className="bg-slate-800 text-white"><tr>
+    <th className="p-3 text-left">QUOTATION</th><th className="p-3 text-left">PARTY</th><th className="p-3 text-left">ITEM</th><th className="p-3 text-center">PKT</th>
+    {["S", "M", "L", "XL", "2XL", "3XL", "4XL"].map((size) => <th key={size} className="p-3 text-center">{size}</th>)}
+    <th className="p-3 text-center">TOTAL BOX</th><th className="p-3 text-center">ACTION</th>
+  </tr></thead>;
+
   return <div className="space-y-6">
     <div className="bg-white rounded-3xl border border-gray-100 p-5 md:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
@@ -174,16 +211,23 @@ export default function PendingItemsPanel() {
     </div>
 
     <div className="bg-white rounded-3xl border border-gray-100 overflow-hidden">
-      <div className="p-5 md:p-7 border-b flex items-center justify-between"><div><h2 className="text-2xl font-black">Pending Items</h2><p className="text-sm text-gray-500 mt-1">Sirf abhi Pending order status wali quotations ke selected sizes/items</p></div><button onClick={load} className="px-4 py-2 rounded-xl bg-gray-100 font-bold">Refresh</button></div>
-      {allPending.length === 0 ? <p className="text-center py-12 text-gray-400">Abhi koi pending item select nahi hai.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-sm"><thead className="bg-slate-800 text-white"><tr><th className="p-3 text-left">QUOTATION</th><th className="p-3 text-left">PARTY</th><th className="p-3 text-left">ITEM</th><th className="p-3 text-center">PKT</th>{["S", "M", "L", "XL", "2XL", "3XL", "4XL"].map((size) => <th key={size} className="p-3 text-center">{size}</th>)}<th className="p-3 text-center">TOTAL BOX</th><th className="p-3 text-center">ACTION</th></tr></thead><tbody>{quotations.flatMap((q) => (q.items || []).map((item, itemIndex) => {
-        const entries = allPending.filter((entry) => entry.quotationId === q.id && entry.itemIndex === itemIndex);
-        if (!entries.length) return null;
-        const quantities = Object.fromEntries(entries.filter((entry) => entry.size !== "ALL").map((entry) => [entry.size, Number(entry.qty || 0)]));
-        const legacyAll = entries.find((entry) => entry.size === "ALL");
-        if (legacyAll) parseSizes(item.size).forEach((sizeEntry) => { quantities[sizeEntry.size] = sizeEntry.qty; });
-        const totalBoxes = Object.values(quantities).reduce((sum, qty) => sum + qty, 0);
-        return <tr key={`${q.id}-${itemIndex}`} className="border-b hover:bg-slate-50"><td className="p-3 font-bold">{q.quotation_no}</td><td className="p-3">{q.party}</td><td className="p-3 font-bold">{item.desc || `Item ${itemIndex + 1}`}</td><td className="p-3 text-center">{item.pcsPerBox || "-"}</td>{["S", "M", "L", "XL", "2XL", "3XL", "4XL"].map((size) => <td key={size} className="p-3 text-center">{quantities[size] || 0}</td>)}<td className="p-3 text-center font-black">{totalBoxes}</td><td className="p-3 text-center"><button onClick={() => removePendingGroup(q, entries)} className="text-red-600 font-bold">Remove</button></td></tr>;
-      }))}</tbody></table><p className="px-4 py-3 text-xs text-gray-500">Sabhi size quantities BOX mein hain. PKT mein per-box pieces dikhaye gaye hain.</p></div>}
+      <div className="p-5 md:p-7 border-b flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-2xl font-black">Pending Items</h2><p className="text-sm text-gray-500 mt-1">Party-wise aur Item-wise dono tarah se pending BOX dekh sakte hain</p></div>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setViewMode("party")} className={`px-4 py-2 rounded-xl font-bold ${viewMode === "party" ? "bg-slate-800 text-white" : "bg-gray-100 text-gray-700"}`}>Party Wise</button>
+          <button onClick={() => setViewMode("item")} className={`px-4 py-2 rounded-xl font-bold ${viewMode === "item" ? "bg-slate-800 text-white" : "bg-gray-100 text-gray-700"}`}>Item Wise</button>
+          <button onClick={load} className="px-4 py-2 rounded-xl bg-gray-100 font-bold">Refresh</button>
+        </div>
+      </div>
+      {pendingRows.length === 0 ? <p className="text-center py-12 text-gray-400">Abhi koi pending item select nahi hai.</p> : <div className="overflow-x-auto">
+        {viewMode === "item" ? <table className="w-full min-w-[1100px] text-sm">{tableHeader}<tbody>{renderPendingTableRows(pendingRows)}</tbody></table> : <div className="space-y-5 p-4">
+          {partyGroups.map((group) => <section key={group.party} className="border rounded-2xl overflow-hidden">
+            <div className="bg-slate-100 px-4 py-3 flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-black text-slate-900">{group.party}</h3><p className="text-xs text-slate-500">{group.rows.length} pending items · {new Set(group.rows.map((row) => row.q.quotation_no)).size} quotations</p></div><div className="font-black">Total: {group.totalBoxes} BOX</div></div>
+            <table className="w-full min-w-[1100px] text-sm">{tableHeader}<tbody>{renderPendingTableRows(group.rows)}</tbody></table>
+          </section>)}
+        </div>}
+        <p className="px-4 py-3 text-xs text-gray-500">Sabhi size quantities BOX mein hain. PKT mein per-box pieces dikhaye gaye hain.</p>
+      </div>}
     </div>
   </div>;
 }
