@@ -160,6 +160,20 @@ export default function PendingItemsPanel() {
     return groups;
   }, {}));
 
+  // Item-wise view intentionally combines the same item across all parties/quotations.
+  const itemWiseRows = Object.values(pendingRows.reduce((groups, row) => {
+    const itemName = String(row.item.desc || `Item ${row.itemIndex + 1}`).trim();
+    if (!groups[itemName]) groups[itemName] = { itemName, pktValues: new Set(), quantities: {}, totalBoxes: 0 };
+    const group = groups[itemName];
+    const pkt = row.item.pcsPerBox;
+    if (pkt !== undefined && pkt !== null && pkt !== "") group.pktValues.add(String(pkt));
+    ["S", "M", "L", "XL", "2XL", "3XL", "4XL"].forEach((size) => {
+      group.quantities[size] = (group.quantities[size] || 0) + Number(row.quantities[size] || 0);
+    });
+    group.totalBoxes += row.totalBoxes;
+    return groups;
+  }, {}));
+
   const renderPendingTableRows = (rows) => rows.map(({ q, item, itemIndex, entries, quantities, totalBoxes }) =>
     <tr key={`${q.id}-${itemIndex}`} className="border-b hover:bg-slate-50">
       <td className="p-3 font-bold">{q.quotation_no}</td>
@@ -220,7 +234,19 @@ export default function PendingItemsPanel() {
         </div>
       </div>
       {pendingRows.length === 0 ? <p className="text-center py-12 text-gray-400">Abhi koi pending item select nahi hai.</p> : <div className="overflow-x-auto">
-        {viewMode === "item" ? <table className="w-full min-w-[1100px] text-sm">{tableHeader}<tbody>{renderPendingTableRows(pendingRows)}</tbody></table> : <div className="space-y-5 p-4">
+        {viewMode === "item" ? <table className="w-full min-w-[900px] text-sm">
+          <thead className="bg-slate-800 text-white"><tr>
+            <th className="p-3 text-left">ITEM</th><th className="p-3 text-center">PKT</th>
+            {["S", "M", "L", "XL", "2XL", "3XL", "4XL"].map((size) => <th key={size} className="p-3 text-center">{size}</th>)}
+            <th className="p-3 text-center">TOTAL BOX</th>
+          </tr></thead>
+          <tbody>{itemWiseRows.map((row) => <tr key={row.itemName} className="border-b hover:bg-slate-50">
+            <td className="p-3 font-bold">{row.itemName}</td>
+            <td className="p-3 text-center">{row.pktValues.size === 1 ? [...row.pktValues][0] : row.pktValues.size > 1 ? [...row.pktValues].join(" / ") : "-"}</td>
+            {["S", "M", "L", "XL", "2XL", "3XL", "4XL"].map((size) => <td key={size} className="p-3 text-center">{row.quantities[size] || 0}</td>)}
+            <td className="p-3 text-center font-black">{row.totalBoxes}</td>
+          </tr>)}</tbody>
+        </table> : <div className="space-y-5 p-4">
           {partyGroups.map((group) => <section key={group.party} className="border rounded-2xl overflow-hidden">
             <div className="bg-slate-100 px-4 py-3 flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-black text-slate-900">{group.party}</h3><p className="text-xs text-slate-500">{group.rows.length} pending items · {new Set(group.rows.map((row) => row.q.quotation_no)).size} quotations</p></div><div className="font-black">Total: {group.totalBoxes} BOX</div></div>
             <table className="w-full min-w-[1100px] text-sm">{tableHeader}<tbody>{renderPendingTableRows(group.rows)}</tbody></table>
